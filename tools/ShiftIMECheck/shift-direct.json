@@ -1,0 +1,24 @@
+{
+  "title": "ShiftIMECheck",
+  "rules": [
+    {
+      "description": "ShiftIMECheck · 单按任一 Shift 切换 ABC 和搜狗拼音",
+      "manipulators": [
+        {
+          "type": "basic",
+          "from": { "key_code": "left_shift" },
+          "to": [{ "key_code": "left_shift" }],
+          "to_if_alone": [{ "shell_command": "\"$HOME/.local/bin/switch-ime\" --toggle" }],
+          "parameters": { "basic.to_if_alone_timeout_milliseconds": 400 }
+        },
+        {
+          "type": "basic",
+          "from": { "key_code": "right_shift" },
+          "to": [{ "key_code": "right_shift" }],
+          "to_if_alone": [{ "shell_command": "\"$HOME/.local/bin/switch-ime\" --toggle" }],
+          "parameters": { "basic.to_if_alone_timeout_milliseconds": 400 }
+        }
+      ]
+    }
+  ]
+}

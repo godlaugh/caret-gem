@@ -62,6 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private let defaults = UserDefaults.standard
     private var editing: Mode = .chinese
+    private var position: GemPosition {
+        GemPosition(saved: defaults.string(forKey: "gemPosition"))
+    }
     private var paused = false
     private var trusted = false
     private var lastMode: Mode?
@@ -122,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let anchor = reading.anchor, let primary = NSScreen.screens.first,
               let point = anchor.point(primaryTop: primary.frame.maxY,
-                                       screens: NSScreen.screens.map(\.frame))
+                                       screens: NSScreen.screens.map(\.frame), position: position)
         else { hide(); return 175 }
         panel.display(at: point, tint: color(reading.mode))
         lastMode = reading.mode
@@ -193,10 +196,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add(menu, "恢复默认颜色", #selector(reset))
         menu.addItem(.separator())
+        let positions = NSMenu()
+        for option in GemPosition.allCases {
+            let choice = add(positions, option.title, #selector(setPosition(_:)))
+            choice.representedObject = option.rawValue
+            choice.state = option == position ? .on : .off
+        }
+        add(menu, "指示位置").submenu = positions
+        menu.addItem(.separator())
         add(menu, paused ? "继续显示" : "暂停显示", #selector(toggle))
         add(menu, "退出 CaretGem", #selector(quit)).keyEquivalent = "q"
     }
 
+    @objc private func setPosition(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = GemPosition(rawValue: raw) else { return }
+        defaults.set(choice.rawValue, forKey: "gemPosition")
+    }
     @objc private func requestAccess() {
         if !AXIsProcessTrusted() {
             let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary

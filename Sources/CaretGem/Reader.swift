@@ -34,8 +34,8 @@ actor Reader {
     private var filter = ModeFilter()
 
     func sample(pid: pid_t, source: Source) -> Reading {
-        guard source != .other, let field = Self.focus(pid),
-              let anchor = Self.locate(field) else {
+        guard source != .other, let (field, multiline) = Self.focus(pid),
+              let anchor = Self.locate(field, multiline: multiline) else {
             lastField = nil
             return Reading()
         }
@@ -59,7 +59,7 @@ actor Reader {
         return raw
     }
 
-    private static func focus(_ pid: pid_t) -> AXUIElement? {
+    private static func focus(_ pid: pid_t) -> (AXUIElement, Bool)? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.06)
         guard let raw = attr(app, kAXFocusedUIElementAttribute),
@@ -69,7 +69,7 @@ actor Reader {
         guard let role = attr(field, kAXRoleAttribute) as? String,
               ["AXTextArea", "AXTextField", "AXComboBox", "AXSearchField"].contains(role),
               attr(field, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return nil }
-        return field
+        return (field, role == "AXTextArea")
     }
 
     private static func unpack<T>(_ raw: CFTypeRef?, _ type: AXValueType, _ zero: T) -> T? {
@@ -80,40 +80,40 @@ actor Reader {
         }
     }
 
-    private static func locate(_ e: AXUIElement) -> Anchor? {
+    private static func locate(_ e: AXUIElement, multiline: Bool) -> Anchor? {
         guard let pos = unpack(attr(e, kAXPositionAttribute), .cgPoint, CGPoint.zero),
               let size = unpack(attr(e, kAXSizeAttribute), .cgSize, CGSize.zero),
               size.width > 1, size.height > 1, size.width.isFinite, size.height.isFinite,
               pos.x.isFinite, pos.y.isFinite else { return nil }
         let field = CGRect(origin: pos, size: size)
-        func bounds(_ key: String, _ range: CFTypeRef) -> CGRect? {
+        func query(_ key: String, _ value: CFTypeRef) -> CFTypeRef? {
             var raw: CFTypeRef?
-            guard AXUIElementCopyParameterizedAttributeValue(e, key as CFString, range, &raw) == .success
+            guard AXUIElementCopyParameterizedAttributeValue(e, key as CFString, value, &raw) == .success
             else { return nil }
-            return unpack(raw, .cgRect, CGRect.zero)
+            return raw
         }
-        if let marker = attr(e, "AXSelectedTextMarkerRange"),
-           let rect = bounds("AXBoundsForTextMarkerRange", marker),
-           let anchor = Anchor.insertionPoint(rect, in: field) { return anchor }
-        if let selected = unpack(attr(e, kAXSelectedTextRangeAttribute), .cfRange, CFRange()),
-           selected.location >= 0, selected.location < Int.max {
-            func native(_ location: Int, _ length: Int) -> CGRect? {
+        let marker = attr(e, "AXSelectedTextMarkerRange").flatMap {
+            unpack(query("AXBoundsForTextMarkerRange", $0), .cgRect, CGRect.zero)
+        }
+        let selection = unpack(attr(e, kAXSelectedTextRangeAttribute), .cfRange, CFRange())
+        func validRange(_ raw: CFTypeRef?) -> NSRange? {
+            guard let r = unpack(raw, .cfRange, CFRange()), r.location >= 0, r.length >= 0,
+                  r.length <= Int.max - r.location else { return nil }
+            return NSRange(location: r.location, length: r.length)
+        }
+        let visible = multiline ? validRange(attr(e, kAXVisibleCharacterRangeAttribute)) : nil
+        return CaretLocator(field: field, multiline: multiline).locate(
+            marker: marker, index: selection?.location, visible: visible,
+            bounds: { location, length in
                 var r = CFRange(location: location, length: length)
                 guard let value = AXValueCreate(.cfRange, &r) else { return nil }
-                return bounds(kAXBoundsForRangeParameterizedAttribute, value)
-            }
-            let i = selected.location
-            if let rect = native(i, 0), let anchor = Anchor.insertionPoint(rect, in: field) {
-                return anchor
-            }
-            // Some web editors expose glyph bounds but an empty caret rectangle.
-            for offset in [0, -1] where i + offset >= 0 {
-                if let rect = native(i + offset, 1), rect.width > 0, rect.width < 200,
-                   let anchor = Anchor.insertionPoint(CGRect(x: offset == 0 ? rect.minX : rect.maxX,
-                                                             y: rect.minY, width: 0, height: rect.height),
-                                                      in: field) { return anchor }
-            }
-        }
-        return Anchor(rect: field, fallback: true)
+                return unpack(query(kAXBoundsForRangeParameterizedAttribute, value), .cgRect, CGRect.zero)
+            },
+            lineNumber: { index in
+                (query(kAXLineForIndexParameterizedAttribute, NSNumber(value: index)) as? NSNumber)?.intValue
+            },
+            lineRange: { line in
+                validRange(query(kAXRangeForLineParameterizedAttribute, NSNumber(value: line)))
+            })
     }
 }

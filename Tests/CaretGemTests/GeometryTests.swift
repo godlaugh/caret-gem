@@ -26,15 +26,63 @@ import Foundation
     let screen = CGRect(x: 0, y: 0, width: 1000, height: 700)
     let caret = CGRect(x: 100, y: 90, width: 0, height: 20)
     let placement = Anchor.insertionPoint(caret, in: screen)
-    #expect(placement?.point(primaryTop: 700, screens: [screen]) == CGPoint(x: 100, y: 582))
+    #expect(placement?.point(primaryTop: 700, screens: [screen]) == CGPoint(x: 92, y: 618))
+    #expect(placement?.point(primaryTop: 700, screens: [screen], position: .below) == CGPoint(x: 100, y: 582))
     #expect(Anchor.insertionPoint(.zero, in: screen) == nil)
     #expect(Anchor.insertionPoint(screen, in: screen) == nil)
     #expect(Anchor.insertionPoint(caret.offsetBy(dx: -400, dy: 0), in: screen) == nil)
     let bottom = Anchor(rect: caret.offsetBy(dx: 0, dy: 587), fallback: false)
-    #expect(bottom.point(primaryTop: 700, screens: [screen]) == CGPoint(x: 100, y: 31))
+    #expect(bottom.point(primaryTop: 700, screens: [screen], position: .below) == CGPoint(x: 100, y: 31))
     let extra = screen.offsetBy(dx: -1000, dy: 100)
     let left = Anchor(rect: caret.offsetBy(dx: -1000, dy: 0), fallback: false)
-    #expect(left.point(primaryTop: 700, screens: [screen, extra]) == CGPoint(x: -900, y: 582))
+    #expect(left.point(primaryTop: 700, screens: [screen, extra]) == CGPoint(x: -908, y: 618))
     let box = Anchor(rect: CGRect(x: 50, y: 100, width: 180, height: 30), fallback: true)
-    #expect(box.point(primaryTop: 700, screens: [screen]) == CGPoint(x: 41, y: 588))
+    #expect(box.point(primaryTop: 700, screens: [screen]) == CGPoint(x: 42, y: 608))
+}
+
+@Test func positionPreferenceAndScreenEdges() {
+    #expect(GemPosition(saved: nil) == .upperLeft)
+    #expect(GemPosition(saved: "bad") == .upperLeft)
+    #expect(GemPosition(saved: "below") == .below)
+    let screen = CGRect(x: 0, y: 0, width: 700, height: 500)
+    let top = Anchor(rect: CGRect(x: 3, y: 2, width: 0, height: 20), fallback: false)
+    #expect(top.point(primaryTop: 500, screens: [screen]) == CGPoint(x: 8, y: 470))
+}
+
+private let document = CaretLocator(field: CGRect(x: 60, y: 80, width: 600, height: 400), multiline: true)
+private let corner = CGRect(x: 60, y: 80, width: 0, height: 18)
+
+@Test func lineStartOverridesCornerAndPreviousRow() {
+    let first = CGRect(x: 75, y: 160, width: 11, height: 18)
+    let result = document.locate(marker: corner, index: 20, bounds: { i, n in
+        guard i == 20 else { return nil }
+        return n == 1 ? first : CGRect(x: 75, y: 142, width: 0, height: 18)
+    }, lineNumber: { _ in nil }, lineRange: { _ in nil })
+    #expect(result?.rect == CGRect(x: 75, y: 160, width: 0, height: 18))
+}
+
+@Test func newlineAndTrailingEmptyRow() {
+    let newline = CGRect(x: 75, y: 160, width: 568, height: 18)
+    let empty = document.locate(marker: nil, index: 20, bounds: { _, n in
+        n == 1 ? newline : nil
+    }, lineNumber: { _ in nil }, lineRange: { _ in nil })
+    #expect(empty?.rect.minY == 160)
+    let end = document.locate(marker: nil, index: 21, bounds: { i, n in
+        i == 20 && n == 1 ? newline : nil
+    }, lineNumber: { _ in 3 }, lineRange: { $0 == 2 ? NSRange(location: 20, length: 1) : nil })
+    #expect(end?.rect == CGRect(x: 75, y: 178, width: 0, height: 18))
+}
+
+@Test func missingGeometryAndScroll() {
+    let lost = document.locate(marker: corner, index: 10, bounds: { _, _ in .zero },
+                               lineNumber: { _ in nil }, lineRange: { _ in nil })
+    #expect(lost == nil)
+    let hidden = document.locate(marker: corner.offsetBy(dx: 4, dy: 9), index: 10,
+                                 visible: NSRange(location: 40, length: 100), bounds: { _, _ in nil },
+                                 lineNumber: { _ in nil }, lineRange: { _ in nil })
+    #expect(hidden == nil)
+    let box = CaretLocator(field: CGRect(x: 3, y: 5, width: 152, height: 24), multiline: false)
+    let fallback = box.locate(marker: nil, index: nil, bounds: { _, _ in nil },
+                              lineNumber: { _ in nil }, lineRange: { _ in nil })
+    #expect(fallback?.fallback == true)
 }

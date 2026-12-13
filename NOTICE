@@ -1,0 +1,8 @@
+CaretGem — GPL-3.0
+Included code in Geometry.swift adapts Input Source Pro 2.13.2
+(5e416db), Input Source Pro/Utilities/Accessibility/AXSwift.swift.
+Copyright Runju Huang and Input Source Pro contributors.
+https://github.com/runjuu/InputSourcePro/tree/2.13.2
+Modified 2026-12-13 to use native AX APIs, restrict access to geometry
+and add multi-display placement for a non-interactive diamond.
+See LICENSE for terms. No affiliation or endorsement implied.

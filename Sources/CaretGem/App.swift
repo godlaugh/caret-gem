@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let defaults = UserDefaults.standard
+    private var detection = DetectionMode(saved: UserDefaults.standard.string(forKey: "detectionMode"))
     private var editing: Mode = .chinese
     private var size = GemSize(saved: UserDefaults.standard.string(forKey: "gemSize"))
     private var position: GemPosition {
@@ -118,8 +119,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard source != .other,
               let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               pid != ProcessInfo.processInfo.processIdentifier else { hide(); return 240 }
-        let reading = await reader.sample(pid: pid, source: source)
-        guard !paused, source == Source.current(),
+        let strategy = detection
+        let reading = await reader.sample(pid: pid, source: source, detection: strategy)
+        guard !paused, strategy == detection, source == Source.current(),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let anchor = reading.anchor, let primary = NSScreen.screens.first,
               let point = anchor.point(primaryTop: primary.frame.maxY,
@@ -177,6 +179,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "CaretGem  ·  " + summary)
         if !trusted { add(menu, "打开辅助功能设置…", #selector(requestAccess)) }
         menu.addItem(.separator())
+        let detectionMenu = NSMenu()
+        for option in DetectionMode.allCases {
+            let choice = add(detectionMenu, option.title, #selector(setDetection(_:)))
+            choice.representedObject = option.rawValue
+            choice.state = option == detection ? .on : .off
+        }
+        add(menu, "识别方式").submenu = detectionMenu
+        menu.addItem(.separator())
         for mode in [Mode.chinese, .english] {
             let row = add(menu, mode == .chinese ? "中文颜色" : "英文颜色")
             row.image = swatch(color(mode))
@@ -213,6 +223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "退出 CaretGem", #selector(quit)).keyEquivalent = "q"
     }
 
+    @objc private func setDetection(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let choice = DetectionMode(rawValue: key),
+              choice != detection else { return }
+        detection = choice
+        defaults.set(key, forKey: "detectionMode")
+        hide()
+    }
     @objc private func setSize(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = GemSize(rawValue: raw) else { return }
         size = choice

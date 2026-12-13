@@ -99,3 +99,26 @@ private let corner = CGRect(x: 60, y: 80, width: 0, height: 18)
         #expect(abs(bounds.midX) < 0.01 && abs(bounds.midY) < 0.01)
     }
 }
+
+@Test func systemModeNeverReadsSogouHint() {
+    var calls = 0
+    func hint(_ pid: pid_t) -> Mode { calls += 1; return .english }
+    let mode = DetectionMode(saved: "system")
+    #expect(mode == .system)
+    #expect(mode.resolve(.sogou(0), readHint: hint) == .chinese)
+    #expect(mode.resolve(.sogou(42), readHint: hint) == .chinese)
+    #expect(mode.resolve(.latin, readHint: hint) == .english)
+    #expect(mode.resolve(.other, readHint: hint) == .unknown)
+    #expect(calls == 0)
+}
+
+@Test func originalModePreservesInternalSwitching() {
+    #expect(DetectionMode(saved: nil) == .sogou)
+    #expect(DetectionMode(saved: "unrecognized") == .sogou)
+    let mode = DetectionMode(saved: "sogou")
+    #expect(mode.resolve(.sogou(0)) { _ in .english } == .unknown)
+    for sample in [Mode.unknown, .chinese, .english] {
+        #expect(mode.resolve(.sogou(42)) { _ in sample } == sample)
+        #expect(mode.resolve(.latin) { _ in sample } == .english)
+    }
+}

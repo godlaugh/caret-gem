@@ -1,6 +1,29 @@
 import AppKit
 import Carbon
 
+enum DetectionMode: String, CaseIterable, Sendable {
+    case system, sogou
+
+    init(saved: String?) {
+        self = saved.flatMap(Self.init(rawValue:)) ?? .sogou
+    }
+
+    var title: String {
+        self == .system ? "按系统输入源" : "按搜狗内部状态"
+    }
+
+    func resolve(_ source: Source, readHint: (pid_t) -> Mode) -> Mode {
+        switch source {
+        case .latin: return .english
+        case .other: return .unknown
+        case let .sogou(pid):
+            if self == .system { return .chinese }
+            guard pid > 0 else { return .unknown }
+            return readHint(pid)
+        }
+    }
+}
+
 enum Source: Equatable, Sendable {
     case sogou(pid_t), latin, other
 
@@ -10,12 +33,13 @@ enum Source: Equatable, Sendable {
             guard let value = TISGetInputSourceProperty(ref, key) else { return nil }
             return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
         }
-        if property(kTISPropertyBundleID) == SogouModeReader.bundleID,
-           let app = NSRunningApplication.runningApplications(withBundleIdentifier: SogouModeReader.bundleID)
-            .first(where: { !$0.isTerminated }) {
-            return .sogou(app.processIdentifier)
+        let id = property(kTISPropertyInputSourceID)
+        if id == "com.sogou.inputmethod.sogou.pinyin" || property(kTISPropertyBundleID) == SogouModeReader.bundleID {
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: SogouModeReader.bundleID)
+                .first(where: { !$0.isTerminated })
+            return .sogou(app?.processIdentifier ?? 0)
         }
-        switch property(kTISPropertyInputSourceID) {
+        switch id {
         case "com.apple.keylayout.ABC", "com.apple.keylayout.US": return .latin
         default: return .other
         }
@@ -31,24 +55,21 @@ struct Reading: Sendable {
 actor Reader {
     private var lastField: AXUIElement?
     private var lastSource = Source.other
+    private var lastDetection: DetectionMode?
     private var filter = ModeFilter()
 
-    func sample(pid: pid_t, source: Source) -> Reading {
+    func sample(pid: pid_t, source: Source, detection: DetectionMode = .sogou) -> Reading {
         guard source != .other, let (field, multiline) = Self.focus(pid),
               let anchor = Self.locate(field, multiline: multiline) else {
             lastField = nil
             return Reading()
         }
         var same = false
-        if lastSource == source, let lastField { same = CFEqual(lastField, field) }
+        if lastDetection == detection, lastSource == source, let lastField { same = CFEqual(lastField, field) }
         lastField = field
         lastSource = source
-        let sample: Mode
-        switch source {
-        case .latin: sample = .english
-        case let .sogou(pid): sample = SogouModeReader.read(pid: pid)
-        case .other: sample = .unknown
-        }
+        lastDetection = detection
+        let sample = detection.resolve(source, readHint: SogouModeReader.read(pid:))
         return Reading(anchor: anchor, mode: filter.resolve(sample, sameField: same,
                                                            now: ProcessInfo.processInfo.systemUptime))
     }

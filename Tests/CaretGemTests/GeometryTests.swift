@@ -86,3 +86,16 @@ private let corner = CGRect(x: 60, y: 80, width: 0, height: 18)
                               lineNumber: { _ in nil }, lineRange: { _ in nil })
     #expect(fallback?.fallback == true)
 }
+
+@Test func gemOutlineSizes() {
+    #expect(GemSize(saved: nil) == .medium)
+    #expect(GemSize(saved: "invalid") == .medium)
+    #expect(GemSize.allCases.map(\.diameter) == [6, 8, 12])
+    for size in GemSize.allCases {
+        #expect(GemSize(saved: size.rawValue) == size)
+        let bounds = size.path.boundingBoxOfPath
+        #expect(abs(bounds.width + GemSize.stroke - size.diameter) < 0.01)
+        #expect(abs(bounds.height + GemSize.stroke - size.diameter) < 0.01)
+        #expect(abs(bounds.midX) < 0.01 && abs(bounds.midY) < 0.01)
+    }
+}

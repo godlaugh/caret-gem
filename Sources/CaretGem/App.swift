@@ -5,6 +5,7 @@ import ApplicationServices
 final class GemPanel: NSPanel {
     private let gem = CAShapeLayer()
     private var centerPoint: CGPoint?
+    private var lastSize: GemSize?
     private var lastColor: NSColor?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -24,24 +25,20 @@ final class GemPanel: NSPanel {
         let root = NSView(frame: frame)
         root.wantsLayer = true
         contentView = root
-        let path = CGPath(roundedRect: CGRect(x: -4.4, y: -4.4, width: 8.8, height: 8.8),
-                          cornerWidth: 1.7, cornerHeight: 1.7, transform: nil)
-        gem.path = path
         gem.position = CGPoint(x: 8, y: 8)
-        gem.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 4))
-        gem.lineWidth = 1.2
-        gem.strokeColor = NSColor.white.withAlphaComponent(0.95).cgColor
-        gem.shadowColor = NSColor.black.cgColor
-        gem.shadowOpacity = 0.48
-        gem.shadowRadius = 1.3
-        gem.shadowOffset = CGSize(width: 0, height: -0.5)
+        gem.lineWidth = GemSize.stroke
+        gem.strokeColor = NSColor.black.withAlphaComponent(0.14).cgColor
         root.layer?.addSublayer(gem)
     }
 
-    func display(at point: CGPoint, tint: NSColor) {
-        if lastColor != tint {
+    func display(at point: CGPoint, tint: NSColor, size: GemSize) {
+        if lastColor != tint || lastSize != size {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            if lastSize != size {
+                gem.path = size.path
+                lastSize = size
+            }
             gem.fillColor = tint.cgColor
             CATransaction.commit()
             lastColor = tint
@@ -62,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private let defaults = UserDefaults.standard
     private var editing: Mode = .chinese
+    private var size = GemSize(saved: UserDefaults.standard.string(forKey: "gemSize"))
     private var position: GemPosition {
         GemPosition(saved: defaults.string(forKey: "gemPosition"))
     }
@@ -127,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let point = anchor.point(primaryTop: primary.frame.maxY,
                                        screens: NSScreen.screens.map(\.frame), position: position)
         else { hide(); return 175 }
-        panel.display(at: point, tint: color(reading.mode))
+        panel.display(at: point, tint: color(reading.mode), size: size)
         lastMode = reading.mode
         return anchor.fallback ? 125 : 80
     }
@@ -203,11 +201,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choice.state = option == position ? .on : .off
         }
         add(menu, "指示位置").submenu = positions
+        let sizes = NSMenu()
+        for option in GemSize.allCases {
+            let choice = add(sizes, option.title, #selector(setSize(_:)))
+            choice.representedObject = option.rawValue
+            choice.state = option == size ? .on : .off
+        }
+        add(menu, "指示大小").submenu = sizes
         menu.addItem(.separator())
         add(menu, paused ? "继续显示" : "暂停显示", #selector(toggle))
         add(menu, "退出 CaretGem", #selector(quit)).keyEquivalent = "q"
     }
 
+    @objc private func setSize(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let choice = GemSize(rawValue: raw) else { return }
+        size = choice
+        defaults.set(choice.rawValue, forKey: "gemSize")
+    }
     @objc private func setPosition(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = GemPosition(rawValue: raw) else { return }
         defaults.set(choice.rawValue, forKey: "gemPosition")
